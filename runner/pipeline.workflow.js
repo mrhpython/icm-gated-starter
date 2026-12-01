@@ -158,10 +158,15 @@ const offered = check.consistent && check.relay.exit_code === 0 && check.out.cle
   check.out.outcome === 'CLEARED' && check.out.round === begin.out.round && check.out.draft_sha256 === begin.out.draft_sha256
 if (!offered && verify.verdict === 'PASS') log(`The verify agent returned PASS; the code read did not clear it: ${refusals.join('; ')}`)
 
-const repairLeft = check.consistent && check.out.outcome === 'FAIL' && begin.out.repairs_used < begin.out.max_repairs
+const allowed = (check.consistent && check.out.next_allowed) || {}
+const after = check.consistent && check.out.outcome === 'FAIL' && allowed.repair === true
+  ? 'One repair is left: run the runner again and stage 02 revises the lines the verdict names.'
+  : check.consistent && check.out.outcome === 'UNKNOWN' && allowed.retry === true
+    ? 'The same text may run stage 03 once more (UNKNOWN is a result nobody could read, not a FAIL): run stages/03-verify again. A rerun of this runner also runs stage 02, and any change to the draft uses the one repair.'
+    : PERSON
 return {
   draft, verify, gate_read: gateRead(check), stage04_offered: offered,
   next: offered
     ? `stages/04-live is yours: gate-check.mjs check exited 0 for round ${check.out.round} (draft sha256 ${check.out.draft_sha256}${check.out.gate && check.out.gate.advice_findings ? `; ${check.out.gate.advice_findings} advice finding(s), listed in the verdict` : ''}). Stage 04 step 1 runs the same check again; read its CONTEXT.md and decide`
-    : `not publishable, stage 04 not offered: ${refusals.join('; ')}. Read stages/03-verify/output/verdict.md. ${repairLeft ? 'One repair is left: run the runner again and stage 02 revises the lines the verdict names.' : PERSON}`,
+    : `not publishable, stage 04 not offered: ${refusals.join('; ')}. Read stages/03-verify/output/verdict.md. ${after}`,
 }

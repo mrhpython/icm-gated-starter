@@ -35,7 +35,7 @@ person decides.
 
 | Check | Pass condition |
 |---|---|
-| Verdict gate | Stage entered only when `gate-check.mjs check` exited 0 (gate passed, not halted, not UNKNOWN; `Verdict: PASS`; draft unchanged during stage 03) |
+| Verdict gate | Stage entered only when `gate-check.mjs check` exited 0 (gate passed, not halted, not UNKNOWN; the five lines clean, ending `Verdict: PASS`; draft unchanged during stage 03) |
 | Byte-identical | The published text equals the verified draft |
 | Handback honoured | No publish action before the person's word |
 | Desk updated | "Where we left off" names the publish and the gate id |

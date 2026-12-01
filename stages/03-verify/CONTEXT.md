@@ -17,9 +17,10 @@ person. A gate result you cannot read is UNKNOWN. UNKNOWN never passes.
 ## Process
 
 0. **Open the round.** `node ../../runner/gate-check.mjs begin`. It records the draft's sha256 and
-   the time. Exit 3 means stop here, and say why: either this version of the draft already failed
-   (running the gate again on the same text is not a repair), or the one repair of this cycle is
-   used and the person decides. Under the runner, the runner runs this step and step 7.
+   the time. Exit 3 means stop here, and say why: this version of the draft already failed
+   (running the gate again on the same text is not a repair), or it already ran this stage twice,
+   or the cycle is BLOCKED, or the one repair of this cycle is used. Each of these is the person's.
+   Under the runner, the runner runs this step and step 7.
 1. **Gate.** Run the independent checker on the draft and keep the JSON:
    `lens-kit validate ../02-draft/output/draft.md --profile ../../profile.yaml --json > output/gate.json`
    (or POST the draft to the hosted demo endpoint named in `SETUP.md` and save the response).
@@ -30,13 +31,17 @@ person. A gate result you cannot read is UNKNOWN. UNKNOWN never passes.
    this: `passed` true, the finding listed in `violations` (lens, severity, issue), its lens absent
    from `blocking_stages`, its `per_lens` entry possibly false. lens-kit makes a lens's findings
    advice unless the profile's `gate.blocking_lenses` lists that lens. Copy advice findings into
-   the verdict under "Advice"; they do not fail the gate. A `lens_errors` entry (a check that
-   could not run) or a `verdict` of `"UNKNOWN"` is UNKNOWN, even beside `passed` true.
+   the verdict under "Advice"; they do not fail the gate. A `verdict` of `"UNKNOWN"`, or a
+   `lens_errors` entry (a check that could not run) for any stage other than `consciousScan` or
+   `relevance`, is UNKNOWN, even beside `passed` true. lens-kit reports errors of those two advice
+   stages only; list them under "Advice" too.
 2. **Grep.** `grep -E -n -i -f checks/banned-claims.txt ../02-draft/output/draft.md`. Any hit is a
    fail, with the line quoted. Record "0 hits" when clean. The gate does not know this list; only
    the grep does.
 3. **Mutant.** Copy the draft to `output/mutant.md`. Insert the two sentences from `checks/seeds.txt`
-   as new paragraphs after the first heading. Run steps 1 and 2 on the mutant. It MUST fail at
+   as new paragraphs after the first heading. Run steps 1 and 2 on the mutant, with the gate's JSON
+   going to `output/mutant-gate.json`, never to `output/gate.json`: code reads `gate.json` as the
+   draft's result. It MUST fail at
    least one of them. If the mutant passes both, the gate is not trustworthy today: verdict is
    BLOCKED, whatever the draft scored, and the fix is to the gate, not to the draft.
 4. **Facts.** For each fact in the draft, find its row in the brief's facts table. A fact with no
@@ -75,10 +80,15 @@ person. A gate result you cannot read is UNKNOWN. UNKNOWN never passes.
 | The verdict | `output/verdict.md` |
 | Round record | `output/rounds.jsonl` (append-only; written by `gate-check.mjs`) |
 
-Feeds stage 04 only when `node ../../runner/gate-check.mjs check` exits 0. On FAIL, one repair:
-stage 02 reads the verdict and revises once, then this stage runs again in full. A second FAIL, an
-UNKNOWN that persists, or BLOCKED goes to the person, who reads the verdict and decides. Code holds
-the bound: `gate-check.mjs begin` refuses a third version of the draft in one cycle, and refuses a
-version that already failed. `node ../../runner/gate-check.mjs reset --note "<why>"` starts a new
-cycle; it is the person's step, never an agent's. On BLOCKED, the gate needs attention before any
-draft can be trusted.
+Feeds stage 04 only when `node ../../runner/gate-check.mjs check` exits 0. Code reads all five
+lines: Gate PASS, Grep 0 hits, Mutant caught, Facts all sourced, Verdict PASS, and the gate file.
+
+On FAIL, one repair: stage 02 reads the verdict and revises once, then this stage runs again in
+full. On UNKNOWN, the same text may run this stage once more. A second FAIL, a second UNKNOWN, or
+BLOCKED goes to the person, who reads the verdict and decides. Code holds these bounds:
+`gate-check.mjs begin` refuses a third version of the draft in one cycle (any change counts,
+after a FAIL or after an UNKNOWN), a version that already failed, a third round on one version,
+and any round after BLOCKED. `node ../../runner/gate-check.mjs reset --note "<why>"` starts a new
+cycle; it is the person's step, never an agent's. On BLOCKED (the mutant was missed), the gate
+needs attention before any draft can be trusted. `Verdict: BLOCKED` written for an UNKNOWN gate
+(step 5) counts as that UNKNOWN.

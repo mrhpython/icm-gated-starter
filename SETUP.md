@@ -61,9 +61,11 @@ node runner/gate-check.mjs check
 
 Exit 0 is the only way into stage 04. It reads `gate.json` (`passed` true, `halted` false, nothing
 UNKNOWN), the verdict's `Verdict: PASS` line, and checks that the draft's sha256 did not change
-during stage 03. After a FAIL, stage 02 may revise once; a second FAIL comes to you. To start a new
-cycle after reading the verdicts: `node runner/gate-check.mjs reset --note "<why>"`. Needs Node 18
-or later; no packages.
+during stage 03. Exit 1 is not passed, 2 is UNKNOWN, 3 is refused by the round record. Each
+cycle allows one changed version of the draft (the repair after a FAIL or an UNKNOWN) and one
+retry of the same text after an UNKNOWN; a second FAIL, a second UNKNOWN, or BLOCKED comes to you.
+To start a new cycle after reading the verdicts: `node runner/gate-check.mjs reset --note "<why>"`.
+Needs Node 18 or later; no packages.
 
 ## 6. Publish, or not
 
