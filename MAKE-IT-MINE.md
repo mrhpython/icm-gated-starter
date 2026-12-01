@@ -14,7 +14,8 @@ When the person says "make it mine", do this, in order, and nothing else.
    one grep pattern per line, appended below the eight starter patterns, which stay.
 5. Rewrite `stages/03-verify/checks/seeds.txt` so the two seeded defects are the two worst things
    from question 3, phrased as sentences the draft might plausibly contain.
-6. Delete everything in `stages/03-verify/output/` and `stages/04-live/output/`.
+6. Delete everything in `stages/03-verify/output/` and `stages/04-live/output/`. This removes the
+   round record (`rounds.jsonl`) too, so the new project starts a new cycle with its one repair.
 7. Rewrite `CONTEXT.md`: "What we are building right now", "Decisions already made", and "Where we
    left off" from the answers. Leave "The four rules" and "Where the material is" as they are.
 8. Do not touch `CLAUDE.md`, the stage `CONTEXT.md` files, `README.md`, `SETUP.md`, or `RECEIPTS.md`.

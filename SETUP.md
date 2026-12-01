@@ -53,6 +53,18 @@ work across both stages with a separate agent for each, without a second prompt.
 Five lines: gate result and its id, grep hits, whether the mutant was caught, whether every fact is
 sourced, verdict. PASS with the mutant caught is the only state that reaches `stages/04-live`. Anything else names what failed.
 
+The verdict is written by an agent, so it does not open stage 04 on its own. Code does:
+
+```bash
+node runner/gate-check.mjs check
+```
+
+Exit 0 is the only way into stage 04. It reads `gate.json` (`passed` true, `halted` false, nothing
+UNKNOWN), the verdict's `Verdict: PASS` line, and checks that the draft's sha256 did not change
+during stage 03. After a FAIL, stage 02 may revise once; a second FAIL comes to you. To start a new
+cycle after reading the verdicts: `node runner/gate-check.mjs reset --note "<why>"`. Needs Node 18
+or later; no packages.
+
 ## 6. Publish, or not
 
 `stages/04-live/CONTEXT.md` is a checklist and a handback. The agent stops there. You decide.
@@ -69,4 +81,10 @@ Workflow({ scriptPath: "<this folder>/runner/pipeline.workflow.js",
            args: { root: "<absolute path to this folder>" } })
 ```
 
-One schema-checked agent per stage, 02 then 03. It returns the verdict and stops before 04.
+One schema-checked agent per stage, 02 then 03. It stops before 04. It offers stage 04 only when
+`runner/gate-check.mjs check` exits 0, never on the verify agent's own answer. A workflow script
+cannot read files, so a small relay agent runs that command and returns its exit status and output
+word for word; the runner checks the two agree. Stage 04 step 1 runs the same command again in
+front of you.
+
+The kit's own checks (Node 18 or later, no packages): `node --test runner/tests/`.

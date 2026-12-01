@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 stages/03-verify/output/*.stderr
 stages/03-verify/output/mutant.md
+stages/03-verify/output/rounds.jsonl

@@ -18,7 +18,9 @@ icm-gated-starter/
 ├── RECEIPTS.md              this kit's own gate receipts, and what we do not claim
 ├── profile.example.yaml     the gate's model profile: point it at any endpoint, local or hosted
 ├── runner/
-│   └── pipeline.workflow.js optional: runs stages 02 and 03 headless as one schema-checked agent each
+│   ├── gate-check.mjs       code, not an agent, decides whether stage 04 is offered; one repair, then you
+│   ├── pipeline.workflow.js optional: runs stages 02 and 03 headless as one schema-checked agent each
+│   └── tests/               the kit's own checks: node --test runner/tests/
 └── stages/
     ├── 01-plan/             the brief. Already written for the started project.
     ├── 02-draft/            the writing. Half written; your first job is to finish it.
