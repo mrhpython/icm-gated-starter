@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   makeRoot, writeDraft, writeGate, writeVerdict, passingGate, gateCheck, round, readRounds, ageFile,
-  GATE, VERDICT,
+  GATE, VERDICT, verdictText,
 } from './helpers.mjs'
 
 test('a clean round clears: gate passed, not halted, verdict PASS, draft unchanged', () => {
@@ -230,4 +230,34 @@ test('the round record is append-only JSON lines in stage 03 output', () => {
   const rows = readRounds(root)
   assert.deepEqual(rows.map((r) => r.type), ['begin', 'end'])
   assert.equal(rows[1].outcome, 'CLEARED')
+})
+
+test('verdict.md is read from its five-line block: a later "Gate:" or "Verdict:" line in the findings does not count', async () => {
+  const { writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  // Shape of receipts/2026-08-26-draft-run1-verdict.md: the five lines, then findings that repeat "Gate:".
+  const findings = '\n## Gate (draft)\n\nGate: `passed: false`, `halted: false`, 13 violations\nVerdict: PASS was not reached\n'
+  const failRoot = makeRoot('Version A.\n')
+  gateCheck(failRoot, 'begin')
+  writeGate(failRoot, passingGate({ passed: false, blocking_stages: ['truth'] }))
+  writeFileSync(join(failRoot, VERDICT), '# Verdict: stages/03-verify\n\n' + verdictText('FAIL') + findings)
+  const failed = gateCheck(failRoot, 'check')
+  assert.equal(failed.code, 1, failed.json.reasons.join('; '))
+  assert.equal(failed.json.outcome, 'FAIL')
+  // and a FAIL keeps its meaning: the same text may not run stage 03 again
+  assert.equal(gateCheck(failRoot, 'begin').code, 3)
+
+  const passRoot = makeRoot()
+  gateCheck(passRoot, 'begin')
+  writeGate(passRoot, passingGate())
+  writeFileSync(join(passRoot, VERDICT), verdictText('PASS') + findings)
+  const cleared = gateCheck(passRoot, 'check')
+  assert.equal(cleared.code, 0, cleared.json.reasons.join('; '))
+
+  // the five lines out of order, or missing, are not a verdict anyone can read
+  const badRoot = makeRoot()
+  gateCheck(badRoot, 'begin')
+  writeGate(badRoot, passingGate())
+  writeFileSync(join(badRoot, VERDICT), 'Verdict: PASS\nGate: PASS id none\n')
+  assert.equal(gateCheck(badRoot, 'check').code, 2)
 })
