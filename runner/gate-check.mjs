@@ -20,8 +20,8 @@
  *   2  UNKNOWN: a result could not be read, or a check could not run. UNKNOWN never clears.
  *   3  refused by the round record: no round was opened, the draft changed during stage 03, a
  *      result is from another round or was edited after its check, a version that already failed
- *      is sent again, a version already ran stage 03 twice, the cycle is BLOCKED, or the one
- *      repair of this cycle is used (the person decides)
+ *      is sent again, the cycle already had two rounds that did not clear, or the cycle is
+ *      BLOCKED (the person decides)
  *   64 usage error
  *
  * check clears only when all of these hold:
@@ -43,11 +43,13 @@
  * ADVICE_STAGES), or a halt with such an error and without Rights blocking (lens-kit cli.py).
  *
  * One cycle: rounds from the first stage 03 run of a version until a round clears or the person
- * runs `reset`. In one cycle, one repair: the first version plus one changed version (any change,
- * after a FAIL or an UNKNOWN). A third version is refused; so is a version that already failed (the
- * gate's own FAIL, or a FAIL in verdict.md, whatever else the round found). One version runs stage
- * 03 at most twice (one retry after UNKNOWN). BLOCKED stops the cycle until the person resets it.
- * The record is stages/03-verify/output/rounds.jsonl, append-only.
+ * runs `reset`. A cycle holds at most two checked rounds that do not clear. After the first: on
+ * FAIL, one repair (a changed version); on UNKNOWN, one retry of the same text or one repair. The
+ * second round that does not clear goes to the person, as does BLOCKED. A version that already
+ * failed (the gate's own FAIL, or a FAIL in verdict.md, whatever else the round found) is refused.
+ * A round opened but never checked counts for nothing. Results left from an earlier round are
+ * refused and never read for this round. The record is stages/03-verify/output/rounds.jsonl,
+ * append-only.
  */
 
 import { createHash } from 'node:crypto'
@@ -56,7 +58,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const MAX_REPAIRS = 1
-export const MAX_ROUNDS_PER_VERSION = 2
+export const MAX_UNCLEARED_ROUNDS = 2
 // lens-kit gate.py ADVICE_STAGES (V23, 2026-12-01): these stages never block, and their errors are reported only.
 export const ADVICE_STAGES = new Set(['consciousScan', 'relevance'])
 export const EXIT = { OK: 0, FAIL: 1, UNKNOWN: 2, REFUSED: 3, USAGE: 64 }
@@ -111,9 +113,13 @@ export function currentCycle(rows) {
   return rounds
 }
 
+/** Rounds whose results were checked: a round closed by `begin` because it was never checked counts for nothing. */
+const checkedRounds = (rounds) => rounds.filter((r) => r.end && !r.end.unchecked)
+
+/** The versions of the draft whose rounds were checked in this cycle, in order. */
 function versions(rounds) {
   const seen = []
-  for (const r of rounds) if (!seen.includes(r.draft_sha256)) seen.push(r.draft_sha256)
+  for (const r of checkedRounds(rounds)) if (!seen.includes(r.draft_sha256)) seen.push(r.draft_sha256)
   return seen
 }
 
@@ -127,20 +133,20 @@ export function mayBegin(rounds, draftSha) {
   const seen = versions(rounds)
   const repairsUsed = Math.max(0, seen.length - 1)
   const refuse = (reason) => ({ ok: false, repairs_used: repairsUsed, reasons: [reason] })
-  const blocked = rounds.find((r) => r.end && r.end.blocked)
+  const checked = checkedRounds(rounds)
+  const blocked = checked.find((r) => r.end.blocked)
   if (blocked) return refuse(`round ${blocked.round} was BLOCKED (the mutant was missed or the gate needs attention): the fix is to the gate, not to the draft; ${PERSON}`)
+  const uncleared = checked.filter((r) => r.end.outcome !== 'CLEARED')
+  if (uncleared.length >= MAX_UNCLEARED_ROUNDS) {
+    return refuse(`this cycle already had ${uncleared.length} stage 03 rounds that did not clear (rounds ${uncleared.map((r) => r.round).join(', ')}: ${uncleared.map((r) => r.end.outcome).join(', ')}); ${PERSON}`)
+  }
   if (seen.includes(draftSha)) {
-    const mine = rounds.filter((r) => r.draft_sha256 === draftSha)
-    const failed = mine.find((r) => versionFailed(r.end))
+    const failed = checked.find((r) => r.draft_sha256 === draftSha && versionFailed(r.end))
     if (failed) return refuse(`this version of the draft already failed stage 03 (round ${failed.round}); running the gate again on the same text is not a repair`)
-    const ended = mine.filter((r) => r.end)
-    if (ended.length >= MAX_ROUNDS_PER_VERSION) {
-      return refuse(`this version of the draft already ran stage 03 ${ended.length} times without clearing (rounds ${ended.map((r) => r.round).join(', ')}); ${PERSON}`)
-    }
     return { ok: true, repairs_used: repairsUsed, reasons: [] }
   }
   if (repairsUsed >= MAX_REPAIRS) {
-    return refuse(`the one repair of this cycle is used (${seen.length} versions verified, rounds ${rounds.map((r) => r.round).join(', ')}): ${PERSON}`)
+    return refuse(`the one repair of this cycle is used (${seen.length} versions checked, rounds ${checked.map((r) => r.round).join(', ')}): ${PERSON}`)
   }
   return { ok: true, repairs_used: repairsUsed, reasons: [] }
 }
@@ -201,11 +207,16 @@ export function evaluate(root, begin) {
   else {
     let g = null
     try { g = JSON.parse(readFileSync(gatePath, 'utf8')) } catch { /* stays null */ }
-    if (!g || typeof g !== 'object' || Array.isArray(g)) found.UNKNOWN.push(`${PATHS.gate} is not a readable JSON object`)
-    else {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) {
+      found.UNKNOWN.push(`${PATHS.gate} is not a readable JSON object`)
+      g = null
+    } else {
       if (!writtenDuringRound(gatePath, begin)) {
-        found.REFUSED.push(`${PATHS.gate} was written before round ${begin.round} began: it is not this round's gate result`)
+        found.REFUSED.push(`${PATHS.gate} was written before round ${begin.round} began: it is not this round's gate result, so it is not read`)
+        g = null
       }
+    }
+    if (g) {
       gate.passed = g.passed
       gate.halted = g.halted
       gate.blocking_stages = Array.isArray(g.blocking_stages) ? g.blocking_stages : []
@@ -250,11 +261,10 @@ export function evaluate(root, begin) {
   let verdictFailed = false
   if (!hashes.verdict_sha256) found.UNKNOWN.push(`${PATHS.verdict} is missing`)
   else {
-    if (!writtenDuringRound(verdictPath, begin)) {
-      found.REFUSED.push(`${PATHS.verdict} was written before round ${begin.round} began: it is not this round's verdict`)
-    }
-    const block = fiveLines(readFileSync(verdictPath, 'utf8'))
-    if (!block) {
+    const stale = !writtenDuringRound(verdictPath, begin)
+    if (stale) found.REFUSED.push(`${PATHS.verdict} was written before round ${begin.round} began: it is not this round's verdict, so it is not read`)
+    const block = stale ? undefined : fiveLines(readFileSync(verdictPath, 'utf8'))
+    if (block === undefined) { /* not this round's file */ } else if (!block) {
       found.UNKNOWN.push(`${PATHS.verdict} has no five-line block (Gate:, Grep:, Mutant:, Facts:, Verdict:, in that order, on consecutive lines)`)
     } else {
       const word = (v) => v.split(/\s+/)[0].replace(/[^A-Za-z]/g, '').toUpperCase()
@@ -325,7 +335,7 @@ export function cmdBegin(root) {
       }
     }
     appendRow(root, {
-      type: 'end', round: last.round, outcome: 'REFUSED', draft_sha256: draftSha,
+      type: 'end', round: last.round, outcome: 'REFUSED', unchecked: true, draft_sha256: draftSha,
       reasons: ['the draft changed while the round was open; the round was never checked'], ...now(),
     })
     rounds = currentCycle(readRounds(root))
@@ -337,7 +347,8 @@ export function cmdBegin(root) {
   appendRow(root, row)
   return {
     exit: EXIT.OK, ok: true, round, draft_sha256: draftSha, at: row.at,
-    repairs_used: versions([...rounds, row]).length - 1, max_repairs: MAX_REPAIRS, reasons: [],
+    repairs_used: allowed.repairs_used + (versions(rounds).includes(draftSha) || !versions(rounds).length ? 0 : 1),
+    max_repairs: MAX_REPAIRS, reasons: [],
   }
 }
 

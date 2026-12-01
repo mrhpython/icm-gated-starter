@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   makeRoot, writeDraft, writeGate, writeVerdict, passingGate, gateCheck, round, runWorkflow, fakeVerify,
-  ageFile, GATE, VERDICT,
+  ageFile, readRounds, GATE, VERDICT,
 } from './helpers.mjs'
 
 const failing = passingGate({ passed: false, blocking_stages: ['truth'] })
@@ -22,7 +22,12 @@ test('a gate file left over from an earlier round does not mark the new version 
   ageFile(root, VERDICT, 3600) // the verify agent wrote nothing for B
   const r = gateCheck(root, 'check')
   assert.equal(r.code, 3)
-  assert.equal(r.json.next_allowed.retry, true, 'B was never judged: its one retry is left')
+  const end = readRounds(root).filter((x) => x.type === 'end').pop()
+  assert.equal(end.version_failed, false, 'B was never judged: the stale files must not mark it failed')
+  // B's round is the cycle's second that did not clear, so the next step is the person's, for that reason
+  const again = gateCheck(root, 'begin')
+  assert.equal(again.code, 3)
+  assert.ok(!again.json.reasons.some((x) => /already failed/.test(x)), again.json.reasons.join('; '))
 })
 
 test('a verdict left over from a BLOCKED round does not block the new cycle', () => {

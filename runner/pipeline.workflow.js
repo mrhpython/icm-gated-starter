@@ -14,8 +14,9 @@
  * step 1 runs the same command again, where the person can see its exit status.
  *
  * One repair, then the person: before the draft agent runs, `gate-check.mjs status`
- * says whether the draft may change. After a FAIL, one changed version may be
- * verified; after that the runner stops before stage 02 and names the person.
+ * says whether the draft may change. After a first round that does not clear, one
+ * changed version may be verified; after a second, the runner stops before stage 02
+ * and names the person.
  *
  * RUN IT from a Claude Code session opened in this folder:
  *   Workflow({ scriptPath: "<this folder>/runner/pipeline.workflow.js",
@@ -159,9 +160,9 @@ const offered = check.consistent && check.relay.exit_code === 0 && check.out.cle
 if (!offered && verify.verdict === 'PASS') log(`The verify agent returned PASS; the code read did not clear it: ${refusals.join('; ')}`)
 
 const allowed = (check.consistent && check.out.next_allowed) || {}
-const after = check.consistent && check.out.outcome === 'FAIL' && allowed.repair === true
+const after = allowed.repair === true
   ? 'One repair is left: run the runner again and stage 02 revises the lines the verdict names.'
-  : check.consistent && check.out.outcome === 'UNKNOWN' && allowed.retry === true
+  : allowed.retry === true
     ? 'The same text may run stage 03 once more (UNKNOWN is a result nobody could read, not a FAIL): run stages/03-verify again. A rerun of this runner also runs stage 02, and any change to the draft uses the one repair.'
     : PERSON
 return {
